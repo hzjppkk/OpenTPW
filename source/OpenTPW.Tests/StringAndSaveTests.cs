@@ -37,6 +37,31 @@ public class StringAndSaveTests
 	}
 
 	[TestMethod]
+	public void EveryEntryReadsAsBlocksAndTemplatesKeepTheirArguments()
+	{
+		GameData.Require();
+
+		int templates = 0;
+		foreach ( var path in FileSystem.GetFiles( $"Language/{GameLanguage.Name}" ).Where( x => x.EndsWith( ".str", StringComparison.OrdinalIgnoreCase ) ) )
+		{
+			var file = new StringFile( new MemoryStream( File.ReadAllBytes( path ) ) );
+			Assert.AreEqual( file.Entries.Length, file.Parts.Length, path );
+			for ( int i = 0; i < file.Parts.Length; i++ )
+			{
+				var parts = file.Parts[i];
+				Assert.AreEqual( parts.Length > 0 && parts[0].Text != null ? parts[0].Text : "", file.Entries[i], $"{path} #{i}" );
+				if ( !parts.Any( p => p.Text == null ) ) continue;
+				templates++;
+				var args = Enumerable.Range( 0, parts.Where( p => p.Text == null ).Max( p => p.Argument ) + 1 ).Select( n => $"<{n}>" ).ToArray();
+				var text = file.Format( i, args );
+				foreach ( var slot in parts.Where( p => p.Text == null ) )
+					StringAssert.Contains( text, $"<{slot.Argument}>", $"{path} #{i}" );
+			}
+		}
+		Assert.IsTrue( templates > 0, "no argument templates found" );
+	}
+
+	[TestMethod]
 	public void EveryFontReads()
 	{
 		GameData.Require();

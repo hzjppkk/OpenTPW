@@ -76,6 +76,7 @@ internal sealed class BFSTReader : BaseFormat
 		//Save Pos and create
 		var initialMemPos = memoryStream.Position;
 		List<string> outputList = new List<string>();
+		var partsList = new List<StringPart[]>();
 
 		for ( int i = 0; i < stringCount; i++ )
 		{
@@ -89,27 +90,49 @@ internal sealed class BFSTReader : BaseFormat
 			// need to account offset for inital 12 bytes
 			memoryStream.Seek( offset + 12, SeekOrigin.Begin );
 
-			// Always 0x1, except for empty entries, which are four zero bytes
-			// (e.g. #140 in the Traditional Chinese TAG_SYSTEM.str)
-			var unknownOne = memoryStream.ReadByte();
-
-			// String length in bytes (24 bits; UITEXT.str has strings over 255 bytes)
-			var stringLength = memoryStream.ReadByte() | (memoryStream.ReadByte() << 8) | (memoryStream.ReadByte() << 16);
-
-			if ( unknownOne != 1 && !(unknownOne == 0 && stringLength == 0) )
-			{
-				throw new Exception( $"String Offset not working - offset set to {unknownOne} @ Pos:{memoryStream.Position}" );
-			}
-
-			// Characters, one or two bytes each
-			var codes = memoryStream.ReadBytes( stringLength );
-			outputList.Add( LookupTable.Decode( codes ) );
+			outputList.Add( ReadParts( out var parts ) );
+			partsList.Add( parts );
 
 			// Go back to intial position
 			memoryStream.Seek( initialMemPos, SeekOrigin.Begin );
 
 		}
 
+		Parts = partsList.ToArray();
 		return outputList.ToArray();
+	}
+
+	/// <summary>Every entry as its blocks; see <see cref="StringPart"/>.</summary>
+	public StringPart[][] Parts { get; private set; } = [];
+
+	/// <summary>
+	/// Reads one entry as blocks until a zero word. Each block starts with a word whose low byte is its kind: 1 is text
+	/// (24-bit byte length above it, the codes padded to four bytes), 2 an argument slot (its number above it). A plain
+	/// string is one text block (String_GetPlainText, TPI 0x8935a0, accepts only that shape); empty entries are a lone
+	/// zero word (e.g. #140 in the Traditional Chinese TAG_SYSTEM.str). Returns the first block's text, which is what
+	/// <see cref="StringFile.Entries"/> has always held.
+	/// </summary>
+	private string ReadParts( out StringPart[] parts )
+	{
+		var list = new List<StringPart>();
+		// The end of the data also ends an entry, as for the last entry of a table without a closing zero word.
+		while ( memoryStream.Length - memoryStream.Position >= 4 )
+		{
+			int kind = memoryStream.ReadByte();
+			int value = memoryStream.ReadByte() | (memoryStream.ReadByte() << 8) | (memoryStream.ReadByte() << 16);
+			if ( kind == 0 && value == 0 ) break;
+			if ( kind == 1 )
+			{
+				var codes = memoryStream.ReadBytes( value );
+				memoryStream.Seek( (4 - (value & 3)) & 3, SeekOrigin.Current );
+				list.Add( new StringPart( LookupTable.Decode( codes ), -1 ) );
+			}
+			else if ( kind == 2 )
+				list.Add( new StringPart( null, value ) );
+			else
+				throw new InvalidDataException( $"Unknown string block kind {kind} @ Pos:{memoryStream.Position - 4}" );
+		}
+		parts = [.. list];
+		return list.Count > 0 && list[0].Text is { } first ? first : "";
 	}
 }
