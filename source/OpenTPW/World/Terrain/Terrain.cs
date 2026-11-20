@@ -1,86 +1,94 @@
-﻿﻿namespace OpenTPW;
+using OpenTPW.Park;
+
+namespace OpenTPW;
 
 /// <summary>
-/// The ground of a level, built from the heightfield in its terrain/base.md2.
+/// The ground of a level: one textured quad per drawn cell of <see cref="TerrainCells"/> (Terrain_DrawCells,
+/// US 0x56f670), with the save's tiles already written into the cells. Cells the terrain hides (water, ground under
+/// buildings and queue pieces) get no quad; the water itself is part of the level's own models.
 /// </summary>
 public class Terrain : ModelEntity
 {
-	public Terrain( string levelName, SaveFile? save = null )
+	/// <summary>The shader's texture slots per material; a level with more ground textures gets one entity per 16.</summary>
+	private const int SlotsPerMaterial = 16;
+
+	private readonly List<ModelEntity> batches = [];
+
+	/// <param name="cells">The level heightfield's cells with the park's tiles applied.</param>
+	/// <param name="textureDirectories">Folders searched in order for a ground texture's <c>.wct</c>: path tiles come from
+	/// <c>pathtex</c> (Terrain_AddTctFrames, US 0x46e130), the level's own frames from <c>textures</c>.</param>
+	public Terrain( string levelName, ModelFile.HeightfieldData heightfield, TerrainCells cells )
 	{
-		var modelFile = new ModelFile( $"levels/{levelName}/terrain/base.md2" );
-		var heightfield = modelFile.Heightfield;
-		if ( heightfield == null )
-			return;
+		var directories = new[] { "pathtex", "textures" }.Select( x => $"levels/{levelName}/terrain/{x}" ).ToArray();
+		var files = directories.Select( x => FileSystem.GetFiles( x ) ).ToArray();
 
-		// Each ground texture the level uses gets one of the shader's 16 slots
-		var slots = new Dictionary<int, int>();
-		var textures = new List<Texture>();
+		string? Find( string stem ) => files.SelectMany( x => x ).FirstOrDefault(
+			x => Path.GetFileNameWithoutExtension( x ).Equals( stem, StringComparison.OrdinalIgnoreCase ) );
+
+		var slots = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
 		for ( int z = 0; z < heightfield.Depth; z++ )
-		{
 			for ( int x = 0; x < heightfield.Width; x++ )
-			{
-				int id = TextureAt( x, z );
-				if ( IsWater( x, z ) || slots.ContainsKey( id ) || slots.Count == 16 )
-					continue;
+				if ( cells.IsDrawn( x, z ) )
+					slots.TryAdd( cells.TextureAt( x, z ), slots.Count );
 
-				slots[id] = slots.Count;
-				textures.Add( id < modelFile.TextureNames.Length
-					? new Texture( $"levels/{levelName}/terrain/textures/{modelFile.TextureNames[id]}.wct", TextureFlags.Repeat )
-					: Texture.Missing );
-			}
-		}
-
-		while ( textures.Count < 16 )
-			textures.Add( Texture.Missing );
-
-		var material = new Material<ObjectUniformBuffer>( "content/shaders/test.shader" );
-		material.Set( "Color", [.. textures] );
-
-		// One quad per cell, each with the whole texture. Water cells (rivers, lakes) have no
-		// ground texture; the water surface is drawn separately
-		var vertices = new List<Vertex>();
-		var indices = new List<uint>();
-		for ( int z = 0; z < heightfield.Depth; z++ )
+		for ( int batch = 0; batch * SlotsPerMaterial < slots.Count; batch++ )
 		{
-			for ( int x = 0; x < heightfield.Width; x++ )
+			var stems = slots.Where( x => x.Value / SlotsPerMaterial == batch ).Select( x => x.Key ).ToList();
+			var textures = stems.Select( stem =>
 			{
-				if ( IsWater( x, z ) )
-					continue;
+				var path = Find( stem );
+				if ( path == null )
+					Log.Warning( $"Ground texture '{stem}' of {levelName} was not found" );
+				return path == null ? Texture.Missing : new Texture( path, TextureFlags.Repeat );
+			} ).ToList();
+			while ( textures.Count < SlotsPerMaterial )
+				textures.Add( Texture.Missing );
 
-				int slot = slots.GetValueOrDefault( TextureAt( x, z ) );
-				uint first = (uint)vertices.Count;
+			var material = new Material<ObjectUniformBuffer>( "content/shaders/test.shader" );
+			material.Set( "Color", [.. textures] );
 
-				vertices.Add( Corner( heightfield, x, z, new Vector2( 0, 0 ), slot ) );
-				vertices.Add( Corner( heightfield, x + 1, z, new Vector2( 1, 0 ), slot ) );
-				vertices.Add( Corner( heightfield, x + 1, z + 1, new Vector2( 1, 1 ), slot ) );
-				vertices.Add( Corner( heightfield, x, z + 1, new Vector2( 0, 1 ), slot ) );
-
-				indices.AddRange( [first, first + 2, first + 1, first, first + 3, first + 2] );
-			}
-		}
-
-		Model = new Model( [.. vertices], [.. indices], material );
-		Rotation = System.Numerics.Quaternion.Identity;
-
-		bool IsWater( int x, int z ) => heightfield.IsWater( x, z )
-			|| (save != null && save.Map[z * SaveFile.MapSize + x].Type == 2);
-
-		int TextureAt( int x, int z )
-		{
-			if ( save != null && save.Map[z * SaveFile.MapSize + x].Type == 1 )
+			var vertices = new List<Vertex>();
+			var indices = new List<uint>();
+			for ( int z = 0; z < heightfield.Depth; z++ )
 			{
-				int road = Array.FindIndex( modelFile.TextureNames, name => name.Equals( "grd_ctr1", StringComparison.OrdinalIgnoreCase ) );
-				if ( road >= 0 )
-					return road;
+				for ( int x = 0; x < heightfield.Width; x++ )
+				{
+					if ( !cells.IsDrawn( x, z ) || slots[cells.TextureAt( x, z )] / SlotsPerMaterial != batch )
+						continue;
+
+					int slot = slots[cells.TextureAt( x, z )] % SlotsPerMaterial;
+					var uvs = cells.CornerUvs( x, z );
+					uint first = (uint)vertices.Count;
+					vertices.Add( Corner( heightfield, x, z, uvs[0], slot ) );
+					vertices.Add( Corner( heightfield, x + 1, z, uvs[1], slot ) );
+					vertices.Add( Corner( heightfield, x + 1, z + 1, uvs[2], slot ) );
+					vertices.Add( Corner( heightfield, x, z + 1, uvs[3], slot ) );
+
+					// Two triangles meeting along the cell's diagonal; the winding is flipped from the engine's because the
+					// game's Y-up world is drawn here with Z up.
+					indices.AddRange( cells.SplitsThroughOrigin( x, z )
+						? [first, first + 2, first + 1, first, first + 3, first + 2]
+						: [first + 1, first + 3, first + 2, first + 1, first, first + 3] );
+				}
 			}
-			return heightfield.TextureAt( x, z );
+
+			var model = new Model( [.. vertices], [.. indices], material );
+			if ( batch == 0 )
+			{
+				Model = model;
+				Rotation = System.Numerics.Quaternion.Identity;
+			}
+			else
+			{
+				batches.Add( new ModelEntity { Model = model, Rotation = System.Numerics.Quaternion.Identity } );
+			}
 		}
 	}
 
 	/// <summary>
 	/// A corner in engine axes (X, Z, Y up in the game becomes X, Y, Z up here).
 	/// </summary>
-	private static Vertex Corner( ModelFile.HeightfieldData heightfield, int x, int z, Vector2 texCoords, int slot )
+	private static Vertex Corner( ModelFile.HeightfieldData heightfield, int x, int z, System.Numerics.Vector2 texCoords, int slot )
 	{
 		float HeightAt( int cx, int cz ) => heightfield.HeightAt( Math.Clamp( cx, 0, heightfield.Width ), Math.Clamp( cz, 0, heightfield.Depth ) );
 
@@ -93,7 +101,7 @@ public class Terrain : ModelEntity
 		{
 			Position = new Vector3( x * heightfield.CellSizeX, z * heightfield.CellSizeZ, heightfield.HeightAt( x, z ) ),
 			Normal = normal,
-			TexCoords = texCoords,
+			TexCoords = new Vector2( texCoords.X, texCoords.Y ),
 			TexIndex = slot
 		};
 	}

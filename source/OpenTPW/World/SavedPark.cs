@@ -1,4 +1,5 @@
 using System.Numerics;
+using OpenTPW.Park;
 
 namespace OpenTPW;
 
@@ -7,6 +8,7 @@ namespace OpenTPW;
 /// </summary>
 public sealed class SavedPark
 {
+	/// <summary>The save as read; the park rules see it through <see cref="ParkSave"/>.</summary>
 	public SaveFile Save { get; }
 	public Vector3 CameraTarget { get; }
 	private readonly ParkTextureCatalog textureCatalog;
@@ -15,58 +17,121 @@ public sealed class SavedPark
 
 	public SavedPark( string levelName )
 	{
-		Save = new SaveFile( $"levels/{levelName}/Easymode.TPWI" );
+		var saveFile = new SaveFile( $"levels/{levelName}/Easymode.TPWI" );
+		Save = saveFile;
+		IParkSave save = new ParkSave( saveFile );
 		var catalog = new ParkObjectCatalog( levelName );
+		foreach ( var warning in catalog.Warnings )
+			Log.Warning( warning );
 		textureCatalog = new ParkTextureCatalog( levelName );
-		var terrain = new ModelFile( $"levels/{levelName}/terrain/base.md2" );
-		var heightfield = terrain.Heightfield ?? throw new InvalidDataException( "The level has no heightfield" );
-		_ = new Terrain( levelName, Save );
+		var terrainModel = new ModelFile( $"levels/{levelName}/terrain/base.md2" );
+		var heightfield = terrainModel.Heightfield ?? throw new InvalidDataException( "The level has no heightfield" );
+
+		// The ground: the level's cells with the save's tiles written in, as the game does after loading a save.
+		var cells = new TerrainCells( heightfield, terrainModel.TextureNames, ReadTileTables( levelName ) );
+		cells.Apply( save.MapTiles );
+		_ = new Terrain( levelName, heightfield, cells );
 		_ = new Water
 		{
 			Position = new Vector3( 0, 0, -0.05f ), Scale = new Vector3( 10000f ), Rotation = Quaternion.Identity
 		};
 
+		var fixedOrigin = FixedItemOrigin( levelName );
 		var models = new Dictionary<string, ModelFile>( StringComparer.OrdinalIgnoreCase );
 		var positions = new List<Vector3>();
-		foreach ( var obj in Save.Objects )
+		int placedObjects = 0;
+		foreach ( var saved in save.Objects )
 		{
-			if ( !catalog.Objects.TryGetValue( obj.TypeId, out var definition ) )
-				throw new InvalidDataException( $"Unknown object type {obj.TypeId} in {levelName}" );
+			if ( catalog.Find( saved.TypeId ) is not { } type )
+				throw new InvalidDataException( $"Unknown object type {saved.TypeId} in {levelName}" );
 
-			if ( !models.TryGetValue( definition.ModelPath, out var model ) )
-				models[definition.ModelPath] = model = new ModelFile( definition.ModelPath );
+			// Objects parked off the map (mTopLeft 0) are not placed.
+			if ( ObjectPlacement.Place( heightfield, type, saved, fixedOrigin ) is not { } placed )
+				continue;
 
-			var position = Vector3.Zero;
-			if ( !definition.WorldSpace )
-			{
-				float x = obj.X / 256f;
-				float y = obj.Y / 256f;
-				int cx = Math.Clamp( (int)x, 0, heightfield.Width - 1 );
-				int cy = Math.Clamp( (int)y, 0, heightfield.Depth - 1 );
-				float fx = x - MathF.Floor( x ), fy = y - MathF.Floor( y );
-				float h0 = heightfield.HeightAt( cx, cy ) * (1 - fx) + heightfield.HeightAt( cx + 1, cy ) * fx;
-				float h1 = heightfield.HeightAt( cx, cy + 1 ) * (1 - fx) + heightfield.HeightAt( cx + 1, cy + 1 ) * fx;
-				position = new Vector3( x * heightfield.CellSizeX, y * heightfield.CellSizeZ, h0 * (1 - fy) + h1 * fy );
-				positions.Add( position );
-			}
+			if ( !models.TryGetValue( type.Model, out var model ) )
+				models[type.Model] = model = new ModelFile( type.Model );
 
-			DrawModel( model, Path.GetDirectoryName( definition.ModelPath )!, position, definition.WorldSpace ? 0 : obj.Angle );
+			DrawModel( model, Path.GetDirectoryName( type.Model )!, placed );
+			placedObjects++;
+			// Fixed items sit at the level's origin cell and would pull the camera target off the park.
+			if ( !type.IsFixed )
+				positions.Add( new Vector3( placed.Translation.X, placed.Translation.Z, placed.Translation.Y ) );
+		}
+
+		// Queue pieces come from the level's queue.wad, one per queue cell.
+		var queueDirectory = $"levels/{levelName}/queue";
+		var queueModels = new Dictionary<int, ModelFile>();
+		foreach ( var cell in save.QueueCells )
+		{
+			if ( cell.Tile >= QueuePieces.Models.Count )
+				continue;
+
+			var path = $"{queueDirectory}/{QueuePieces.Models[cell.Tile]}.md2";
+			if ( !queueModels.TryGetValue( cell.Tile, out var piece ) )
+				queueModels[cell.Tile] = piece = new ModelFile( path );
+
+			DrawModel( piece, queueDirectory, QueuePieces.Place( heightfield, cell ) );
 		}
 
 		CameraTarget = positions.Count == 0 ? new Vector3( 480, 425, 0 )
 			: positions.Aggregate( Vector3.Zero, (a, b) => a + b ) / positions.Count;
-		Log.Trace( $"Loaded {Save.Objects.Count()} park objects from {levelName}/Easymode.TPWI" );
+		Log.Trace( $"Loaded {placedObjects} park objects from {levelName}/Easymode.TPWI" );
 	}
 
-	private void DrawModel( ModelFile file, string directory, Vector3 position, int angle )
+	/// <summary>
+	/// The level's <c>.tct</c> tile tables in the order the game passes the section names: <c>PathTex</c> then
+	/// <c>QueueTex</c> (table US 0x74c8a8). A level without a <c>.tct</c> has no path tiles; that is reported.
+	/// </summary>
+	private static TileTables ReadTileTables( string levelName )
 	{
-		var placement = Matrix4x4.CreateRotationZ( -angle * MathF.PI / 180f )
-			* Matrix4x4.CreateTranslation( position.GetSystemVector3() );
-		foreach ( var mesh in file.Meshes )
+		var path = FileSystem.GetFiles( $"levels/{levelName}/terrain" )
+			.FirstOrDefault( x => x.EndsWith( ".tct", StringComparison.OrdinalIgnoreCase ) );
+		if ( path == null )
 		{
-			if ( mesh.Vertices.Length == 0 || mesh.Indices.Length == 0 )
+			Log.Warning( $"Level {levelName} has no .tct; paths are not drawn" );
+			return new TileTables( [] );
+		}
+		return new TileTables( new TctFile( FileSystem.OpenRead( path ) ), "PathTex", "QueueTex" );
+	}
+
+	/// <summary>
+	/// <c>MapInfo.FixedItemOriginX/Y</c> of the level's Standard.sam: where fixed items without an engine map offset go
+	/// (ParkObject_CreateMesh, US 0x4dd500, globals US 0x785594/98). A missing key reads as 0 like an unset global.
+	/// </summary>
+	private static (int X, int Z) FixedItemOrigin( string levelName )
+	{
+		var settings = new SettingsFile( $"levels/{levelName}/Standard.sam" );
+		int Value( string key ) => int.TryParse( settings[$"MapInfo.{key}"], out var value ) ? value : 0;
+		return (Value( "FixedItemOriginX" ), Value( "FixedItemOriginY" ));
+	}
+
+	/// <summary>
+	/// Adds <paramref name="file"/> with its root node placed by <paramref name="placed"/>: each node's world transform is
+	/// its local one times its parent's, the root's local replaced by <see cref="PlacedInstance.RootLocal"/>
+	/// (MeshInstance_SetTransform, US 0x467030). Engine axes (Y up) become this renderer's (Z up) at the end.
+	/// </summary>
+	private void DrawModel( ModelFile file, string directory, PlacedInstance placed )
+	{
+		var nodes = file.Nodes;
+		var worlds = new System.Numerics.Matrix4x4?[nodes.Count];
+		System.Numerics.Matrix4x4 World( int index, int depth )
+		{
+			if ( worlds[index] is { } known )
+				return known;
+
+			var local = index == file.RootNodeIndex ? placed.RootLocal( nodes[index].LocalTransform ) : nodes[index].LocalTransform;
+			int parent = nodes[index].ParentIndex;
+			// The depth bound breaks parent cycles in malformed files.
+			return (worlds[index] = parent >= 0 && depth < 64 ? local * World( parent, depth + 1 ) : local).Value;
+		}
+
+		for ( int node = 0; node < nodes.Count; node++ )
+		{
+			if ( nodes[node].Mesh is not { } mesh || mesh.Vertices.Length == 0 || mesh.Indices.Length == 0 )
 				continue;
 
+			var world = World( node, 0 );
 			var paths = new string?[16];
 			for ( int i = 0; i < paths.Length; i++ )
 			{
@@ -85,14 +150,12 @@ public sealed class SavedPark
 			var vertices = new Vertex[mesh.Vertices.Length];
 			for ( int i = 0; i < vertices.Length; i++ )
 			{
-				var p = System.Numerics.Vector3.Transform( mesh.Vertices[i].Position.GetSystemVector3(), mesh.WorldTransform );
-				var n = System.Numerics.Vector3.TransformNormal( mesh.Normals[i].GetSystemVector3(), mesh.WorldTransform );
-				p = System.Numerics.Vector3.Transform( new System.Numerics.Vector3( p.X, p.Z, p.Y ), placement );
-				n = System.Numerics.Vector3.TransformNormal( new System.Numerics.Vector3( n.X, n.Z, n.Y ), placement );
+				var p = System.Numerics.Vector3.Transform( mesh.Vertices[i].Position.GetSystemVector3(), world );
+				var n = System.Numerics.Vector3.TransformNormal( mesh.Normals[i].GetSystemVector3(), world );
 				int slot = (int)mesh.Vertices[i].TextureIndex;
 				vertices[i] = new Vertex
 				{
-					Position = new Vector3( p.X, p.Y, p.Z ), Normal = new Vector3( n.X, n.Y, n.Z ).Normal,
+					Position = new Vector3( p.X, p.Z, p.Y ), Normal = new Vector3( n.X, n.Z, n.Y ).Normal,
 					TexCoords = mesh.TexCoords[i], TexIndex = slot, MatFlags = mesh.Materials[slot].Flags
 				};
 			}

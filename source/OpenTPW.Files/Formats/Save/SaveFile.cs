@@ -91,7 +91,13 @@ public sealed partial class SaveFile : BaseFormat
 		public int State { get; set; }
 
 		/// <summary>
-		/// Map cells of the top left corner and the entrance.
+		/// mTopLeft as stored: 1 + z * 128 + x of the model's origin cell before the footprint corner shift, 0 when the object
+		/// is not on the map (the offset by one is why <see cref="TopLeft"/> does not name that cell).
+		/// </summary>
+		public int TopLeftId { get; set; }
+
+		/// <summary>
+		/// Map cells of the top left corner and the entrance, <see cref="Cell"/> of the stored values.
 		/// </summary>
 		public (int X, int Y) TopLeft { get; set; }
 		public (int X, int Y) Entrance { get; set; }
@@ -111,6 +117,14 @@ public sealed partial class SaveFile : BaseFormat
 		public int Direction;
 		public int Flags;
 		public int ParentId;
+
+		/// <summary>
+		/// The cell's mTileData, three u32 (SaveCell_WriteBase): tile set (1 path, 2 queue), tile number and rotation in
+		/// degrees. All 0 without the first part.
+		/// </summary>
+		public int TileSet;
+		public int Tile;
+		public int TileRotation;
 	}
 
 	public const int MapSize = 128;
@@ -234,7 +248,9 @@ public sealed partial class SaveFile : BaseFormat
 				cell.Flags = reader.ReadUInt16();
 				reader.Skip( 4 + 1 + 2 );         // mesh instance, neighbours, overlap counter
 				cell.ParentId = reader.ReadUInt16();
-				reader.Skip( 12 );
+				cell.TileSet = reader.ReadInt32();
+				cell.Tile = reader.ReadInt32();
+				cell.TileRotation = reader.ReadInt32();
 				cell.Type = reader.ReadInt32();
 				reader.Skip( 1 + 52 - 29 );
 			}
@@ -299,7 +315,8 @@ public sealed partial class SaveFile : BaseFormat
 		parkObject.Flags = reader.ReadUInt16();
 		reader.Skip( 33 * 4 + 4 + 4 );        // names, ride script and track ride handles
 		parkObject.State = reader.ReadInt32();
-		parkObject.TopLeft = Cell( reader.ReadUInt16() );
+		parkObject.TopLeftId = reader.ReadUInt16();
+		parkObject.TopLeft = Cell( parkObject.TopLeftId );
 		parkObject.Entrance = Cell( reader.ReadUInt16() );
 		reader.Skip( 2 * 3 + 4 + 2 + 2 + 4 + 2 ); // next, assigned staff, back of queue, can load, exit, first in queue...
 
