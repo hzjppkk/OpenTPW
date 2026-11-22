@@ -68,6 +68,7 @@ static const uint FLAG_UNK = 4;
 static const uint FLAG_X_AXIS_ANIM = 8;
 static const uint FLAG_Y_AXIS_ANIM = 16;
 static const uint FLAG_GOURAUD_SHADED = 32;
+static const uint FLAG_OPAQUE = 256;
 
 float4 PSMain( TestOutput input ) : SV_Target0
 {
@@ -81,7 +82,7 @@ float4 PSMain( TestOutput input ) : SV_Target0
 	// Both branches are identical in the GLSL source; keep that behavior.
 	if ( (input.outMatFlags & FLAG_GOURAUD_SHADED) != 0 ) color = sampleColor.xyz * shading;
 	else color = sampleColor.xyz * shading;
-	if ( sampleColor.a < 0.1 ) discard;
+	if ( (input.outMatFlags & FLAG_OPAQUE) == 0 && sampleColor.a < 0.1 ) discard;
 	float4 result = float4( color, sampleColor.a );
 	float fogFactor = clamp( exp( length( input.vWorldPosition ) * 0.01 ) * 0.025, 0, 1 ) * g_oUbo.g_vFogColor.w;
 	result.xyz = lerp( result.xyz, g_oUbo.g_vFogColor.xyz, fogFactor );

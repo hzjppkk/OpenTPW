@@ -12,6 +12,12 @@ public class Terrain : ModelEntity
 	/// <summary>The shader's texture slots per material; a level with more ground textures gets one entity per 16.</summary>
 	private const int SlotsPerMaterial = 16;
 
+	/// <summary>
+	/// Retail Terrain_DrawCells (US 0x56f670) clears transparency bit 0x10 and sets opaque bit 0x100 on terrain batches
+	/// (*puVar9 = (*puVar9 & ~0x10) | 0x100) so path edge texels draw without alpha discard.
+	/// </summary>
+	private const uint OpaqueTerrainFlag = 0x100;
+
 	private readonly List<ModelEntity> batches = [];
 
 	/// <param name="cells">The level heightfield's cells with the park's tiles applied.</param>
@@ -102,7 +108,8 @@ public class Terrain : ModelEntity
 			Position = new Vector3( x * heightfield.CellSizeX, z * heightfield.CellSizeZ, heightfield.HeightAt( x, z ) ),
 			Normal = normal,
 			TexCoords = new Vector2( texCoords.X, texCoords.Y ),
-			TexIndex = slot
+			TexIndex = slot,
+			MatFlags = OpaqueTerrainFlag
 		};
 	}
 }

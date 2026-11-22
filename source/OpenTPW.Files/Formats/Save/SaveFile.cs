@@ -92,15 +92,9 @@ public sealed partial class SaveFile : BaseFormat
 
 		/// <summary>
 		/// mTopLeft as stored: 1 + z * 128 + x of the model's origin cell before the footprint corner shift, 0 when the object
-		/// is not on the map (the offset by one is why <see cref="TopLeft"/> does not name that cell).
+		/// is not on the map.
 		/// </summary>
 		public int TopLeftId { get; set; }
-
-		/// <summary>
-		/// Map cells of the top left corner and the entrance, <see cref="Cell"/> of the stored values.
-		/// </summary>
-		public (int X, int Y) TopLeft { get; set; }
-		public (int X, int Y) Entrance { get; set; }
 	}
 
 	public struct MapCell
@@ -305,8 +299,6 @@ public sealed partial class SaveFile : BaseFormat
 		}
 	}
 
-	private static (int X, int Y) Cell( int index ) => (index % MapSize, index / MapSize);
-
 	private static void ReadObject( BinaryReader reader, ParkObject parkObject )
 	{
 		parkObject.Angle = reader.ReadInt32();
@@ -316,9 +308,7 @@ public sealed partial class SaveFile : BaseFormat
 		reader.Skip( 33 * 4 + 4 + 4 );        // names, ride script and track ride handles
 		parkObject.State = reader.ReadInt32();
 		parkObject.TopLeftId = reader.ReadUInt16();
-		parkObject.TopLeft = Cell( parkObject.TopLeftId );
-		parkObject.Entrance = Cell( reader.ReadUInt16() );
-		reader.Skip( 2 * 3 + 4 + 2 + 2 + 4 + 2 ); // next, assigned staff, back of queue, can load, exit, first in queue...
+		reader.Skip( 2 + 2 * 3 + 4 + 2 + 2 + 4 + 2 ); // mEntrance, next, assigned staff, back of queue, can load, exit, first in queue...
 
 		SkipHistory( reader, 4, 4 );
 		SkipHistory( reader, 4, 4 );

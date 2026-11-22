@@ -45,6 +45,7 @@ public sealed class SavedPark
 			if ( catalog.Find( saved.TypeId ) is not { } type )
 				throw new InvalidDataException( $"Unknown object type {saved.TypeId} in {levelName}" );
 
+			// ParkObject_CreateMesh (US 0x4dd500) and its callers (US 0x4db510, 0x519189) never skip fixed items by TypeId.
 			// Objects parked off the map (mTopLeft 0) are not placed.
 			if ( ObjectPlacement.Place( heightfield, type, saved, fixedOrigin ) is not { } placed )
 				continue;
@@ -65,7 +66,10 @@ public sealed class SavedPark
 		foreach ( var cell in save.QueueCells )
 		{
 			if ( cell.Tile >= QueuePieces.Models.Count )
+			{
+				Log.Warning( $"Skipping unknown queue piece tile {cell.Tile} at ({cell.X}, {cell.Z}) in {levelName}" );
 				continue;
+			}
 
 			var path = $"{queueDirectory}/{QueuePieces.Models[cell.Tile]}.md2";
 			if ( !queueModels.TryGetValue( cell.Tile, out var piece ) )
@@ -96,14 +100,27 @@ public sealed class SavedPark
 	}
 
 	/// <summary>
-	/// <c>MapInfo.FixedItemOriginX/Y</c> of the level's Standard.sam: where fixed items without an engine map offset go
-	/// (ParkObject_CreateMesh, US 0x4dd500, globals US 0x785594/98). A missing key reads as 0 like an unset global.
+	/// <c>MapInfo.FixedItemOriginX/Y</c> layered in retail <c>Level_LoadBalanceFiles</c> order (US 0x515725..0x515864):
+	/// <c>levels/Standard.sam</c>, <c>levels/&lt;level&gt;/Standard.sam</c>, and (in easy mode, non-critical when absent)
+	/// <c>levels/&lt;level&gt;/Easy_Standard.sam</c>. Missing keys default to 0 (globals US 0x785594/98).
 	/// </summary>
-	private static (int X, int Z) FixedItemOrigin( string levelName )
+	internal static (int X, int Z) FixedItemOrigin( string levelName, bool easyMode = true )
 	{
-		var settings = new SettingsFile( $"levels/{levelName}/Standard.sam" );
-		int Value( string key ) => int.TryParse( settings[$"MapInfo.{key}"], out var value ) ? value : 0;
-		return (Value( "FixedItemOriginX" ), Value( "FixedItemOriginY" ));
+		int x = 0, z = 0;
+		IEnumerable<string> paths = easyMode
+			? ["levels/Standard.sam", $"levels/{levelName}/Standard.sam", $"levels/{levelName}/Easy_Standard.sam"]
+			: ["levels/Standard.sam", $"levels/{levelName}/Standard.sam"];
+		foreach ( var path in paths )
+		{
+			if ( !FileSystem.FileExists( path ) )
+				continue;
+			var settings = new SettingsFile( path );
+			if ( int.TryParse( settings["MapInfo.FixedItemOriginX"], out var ox ) )
+				x = ox;
+			if ( int.TryParse( settings["MapInfo.FixedItemOriginY"], out var oz ) )
+				z = oz;
+		}
+		return (x, z);
 	}
 
 	/// <summary>

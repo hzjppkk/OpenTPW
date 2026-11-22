@@ -54,7 +54,7 @@ public class ParkSaveTests
 		{
 			var catalog = new ParkObjectCatalog( level );
 			var terrain = new ModelFile( $"levels/{level}/terrain/base.md2" ).Heightfield!;
-			var origin = FixedOrigin( level );
+			var origin = SavedPark.FixedItemOrigin( level );
 			foreach ( var saved in new ParkSave( file ).Objects )
 			{
 				var type = catalog.Find( saved.TypeId );
@@ -95,11 +95,56 @@ public class ParkSaveTests
 		}
 	}
 
-	private static (int X, int Z) FixedOrigin( string level )
+	[TestMethod]
+	public void EverySampleSaveAcrossAllThemesPlacesCleanly()
 	{
-		var settings = new SettingsFile( $"levels/{level}/Standard.sam" );
-		int Value( string key ) => int.TryParse( settings[$"MapInfo.{key}"], out var value ) ? value : 0;
-		return (Value( "FixedItemOriginX" ), Value( "FixedItemOriginY" ));
+		GameData.Require();
+		string? samplesDir = FindSampleSavesDirectory();
+		Assert.IsNotNull( samplesDir, "work/samples/saves directory is required for multi-theme verification." );
+
+		(string Level, string File)[] samples =
+		[
+			("fantasy", "b0317_fantasy_save_allresearched.TPWS"),
+			("hallow", "b0317_hallow_save_allresearched.TPWS"),
+			("jungle", "b0317_jungle_save_allresearched.TPWS"),
+			("space", "b0317_space_save_allresearched.TPWS"),
+		];
+
+		foreach ( var (level, fileName) in samples )
+		{
+			string path = Path.Combine( samplesDir, fileName );
+			using var stream = File.OpenRead( path );
+			var saveFile = new SaveFile( stream );
+			IParkSave save = new ParkSave( saveFile );
+			var catalog = new ParkObjectCatalog( level );
+			var terrain = new ModelFile( $"levels/{level}/terrain/base.md2" ).Heightfield!;
+			var origin = SavedPark.FixedItemOrigin( level );
+
+			foreach ( var saved in save.Objects )
+			{
+				var type = catalog.Find( saved.TypeId );
+				Assert.IsNotNull( type, $"{fileName}: unknown type {saved.TypeId}" );
+				var placed = ObjectPlacement.Place( terrain, type, saved, origin );
+				if ( placed != null && !type.IsFixed )
+					Assert.IsTrue( placed.TopLeftX >= 0 && placed.TopLeftZ >= 0 && placed.TopLeftX + placed.ExtentX <= 128
+						&& placed.TopLeftZ + placed.ExtentZ <= 128, $"{fileName}: type {saved.TypeId} out of bounds" );
+			}
+
+			foreach ( var cell in save.QueueCells )
+				Assert.IsTrue( cell.Tile < QueuePieces.Models.Count, $"{fileName}: queue tile {cell.Tile} out of range" );
+		}
+	}
+
+	private static string? FindSampleSavesDirectory()
+	{
+		for ( var dir = new DirectoryInfo( AppContext.BaseDirectory ); dir != null; dir = dir.Parent )
+		{
+			string direct = Path.Combine( dir.FullName, "work", "samples", "saves" );
+			if ( Directory.Exists( direct ) ) return direct;
+			string nested = Path.Combine( dir.FullName, "OpenTPW", "work", "samples", "saves" );
+			if ( Directory.Exists( nested ) ) return nested;
+		}
+		return null;
 	}
 
 	[TestMethod]

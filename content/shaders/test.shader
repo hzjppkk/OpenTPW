@@ -90,6 +90,7 @@ fragment {
     const uint FLAG_X_AXIS_ANIM = 8;
     const uint FLAG_Y_AXIS_ANIM = 16;
     const uint FLAG_GOURAUD_SHADED = 32;
+    const uint FLAG_OPAQUE = 256;
         
     void main() 
     {
@@ -139,7 +140,7 @@ fragment {
         }
 
         // Handle opaque alpha testing
-        if (vTextureSample.a < 0.1) discard;
+        if ((outMatFlags & FLAG_OPAQUE) == 0 && vTextureSample.a < 0.1) discard;
 
         fragColor = vec4(vOutColor, vTextureSample.a);
 
