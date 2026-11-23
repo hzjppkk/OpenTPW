@@ -61,13 +61,14 @@ internal static class Game
 		//
 		// Create level
 		//
-		// --park <level> previews the level's starting park from its save instead of the lobby.
-		bool previewPark = args.Length == 2 && args[0] == "--park";
+		// --park <level> previews the level's starting park from its save instead of the lobby; the debug options below may
+		// follow it, e.g. --capture-frames for a comparison shot of the park.
+		bool previewPark = args.Length >= 2 && args[0] == "--park";
 #if DEBUG
 		// Debug options: --verify-lobby <dir> runs scene transitions through production callbacks
 		// without injecting OS input; --lobby-view <file> pins the camera for retail comparison;
 		// --capture-frames <dir> saves 30 consecutive frames after a 20 second warm-up.
-		var options = DebugOptions( previewPark ? [] : args );
+		var options = DebugOptions( previewPark ? args[2..] : args );
 		LobbyCameraMode.FixedViewPath = options.GetValueOrDefault( "--lobby-view" );
 #endif
 		using var audio = new AudioSystem( unchecked((uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds()) );

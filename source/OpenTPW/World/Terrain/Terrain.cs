@@ -14,7 +14,8 @@ public class Terrain : ModelEntity
 
 	/// <summary>
 	/// Retail Terrain_DrawCells (US 0x56f670) clears transparency bit 0x10 and sets opaque bit 0x100 on terrain batches
-	/// (*puVar9 = (*puVar9 & ~0x10) | 0x100) so path edge texels draw without alpha discard.
+	/// (*puVar9 = (*puVar9 & ~0x10) | 0x100) so path edge texels draw without alpha discard. The models sharing test.shader
+	/// pass their MD2 material flags, which use only bits 0x1-0x40 in all 2057 retail models, so 0x100 cannot collide.
 	/// </summary>
 	private const uint OpaqueTerrainFlag = 0x100;
 
