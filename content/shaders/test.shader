@@ -142,7 +142,7 @@ fragment {
         // Handle opaque alpha testing
         if ((outMatFlags & FLAG_OPAQUE) == 0 && vTextureSample.a < 0.1) discard;
 
-        fragColor = vec4(vOutColor, vTextureSample.a);
+        fragColor = vec4(vOutColor, (outMatFlags & FLAG_OPAQUE) != 0 ? 1.0 : vTextureSample.a);
 
         // Calculate fog using view space depth
         float viewSpaceDepth = length(vs_out.vWorldPosition);

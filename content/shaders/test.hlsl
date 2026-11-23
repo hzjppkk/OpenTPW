@@ -83,7 +83,8 @@ float4 PSMain( TestOutput input ) : SV_Target0
 	if ( (input.outMatFlags & FLAG_GOURAUD_SHADED) != 0 ) color = sampleColor.xyz * shading;
 	else color = sampleColor.xyz * shading;
 	if ( (input.outMatFlags & FLAG_OPAQUE) == 0 && sampleColor.a < 0.1 ) discard;
-	float4 result = float4( color, sampleColor.a );
+	// Opaque batches (terrain, Terrain_DrawCells US 0x56f670) neither discard nor blend their edge texels.
+	float4 result = float4( color, (input.outMatFlags & FLAG_OPAQUE) != 0 ? 1.0 : sampleColor.a );
 	float fogFactor = clamp( exp( length( input.vWorldPosition ) * 0.01 ) * 0.025, 0, 1 ) * g_oUbo.g_vFogColor.w;
 	result.xyz = lerp( result.xyz, g_oUbo.g_vFogColor.xyz, fogFactor );
 	return result;
