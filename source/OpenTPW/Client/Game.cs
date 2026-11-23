@@ -78,6 +78,7 @@ internal static class Game
 #if DEBUG
 		LobbyAcceptance? acceptance = options.TryGetValue( "--verify-lobby", out var output ) ? new( level, output ) : null;
 		LobbyOptionsAcceptance? optionsAcceptance = options.TryGetValue( "--verify-options", out var optionsOutput ) ? new( level, optionsOutput ) : null;
+		ParkEntryAcceptance? parkEntryAcceptance = options.TryGetValue( "--verify-park-entry", out var parkEntryOutput ) ? new( level, parkEntryOutput ) : null;
 		EditorAcceptance? editorAcceptance = options.TryGetValue( "--verify-editor", out var editorOutput ) ? new( Render, editorOutput ) : null;
 		// --capture-after and --capture-count move and size the window, e.g. onto the advisor's welcome gestures.
 		FrameCapture? frames = options.TryGetValue( "--capture-frames", out var framesOutput ) ? new( framesOutput,
@@ -89,7 +90,18 @@ internal static class Game
 		// Run game loop
 		//
 		Render.PreviewSound = path => audio.PlayFile( path );
-		Render.OnUpdate += level.Update;
+		// The entry flight ends inside level.Update, so the park replaces the lobby at the start of the next frame.
+		(LobbyPlayerProfile Player, LobbyIslandConfig Island)? entry = null;
+		level.ParkEntryRequested += ( player, island ) => entry = (player, island);
+		Render.OnUpdate += () =>
+		{
+			if ( entry is { } next )
+			{
+				entry = null;
+				level = EnterPark( level, next.Player, next.Island, audio );
+			}
+			level.Update();
+		};
 		Render.PrepareResources += () =>
 		{
 			level.IslandMenu?.PrepareText();
@@ -100,9 +112,10 @@ internal static class Game
 		if ( acceptance != null ) Render.OnUpdate += acceptance.Update;
 		if ( optionsAcceptance != null ) Render.OnUpdate += optionsAcceptance.Update;
 		if ( editorAcceptance != null ) Render.OnUpdate += editorAcceptance.Update;
+		if ( parkEntryAcceptance != null ) Render.OnUpdate += parkEntryAcceptance.Update;
 		if ( frames != null ) Render.OnUpdate += frames.Update;
 #endif
-		Render.OnRender += level.Render;
+		Render.OnRender += () => level.Render();
 		try { Render.Run(); }
 		finally
 		{
@@ -118,14 +131,29 @@ internal static class Game
 #endif
 	}
 
+	/// <summary>Replaces the lobby with <paramref name="island"/>'s park, loading the player's newest save for it (<see cref="ParkEntry.FindSave"/>).</summary>
+	private static Level EnterPark( Level lobby, LobbyPlayerProfile player, LobbyIslandConfig island, AudioSystem audio )
+	{
+		var path = ParkEntry.FindSave( player, island.ThemeName );
+		SaveFile? save = null;
+		if ( path != null )
+		{
+			using var stream = SaveFileSystem.OpenRead( path );
+			save = new SaveFile( stream );
+		}
+		Log.Info( $"Entering {island.ThemeName} for {player.Name}: {path ?? "no park save, bare level"}" );
+		lobby.Unload();
+		return new Level( island.ThemeName, audio, save );
+	}
+
 #if DEBUG
 	private static Dictionary<string, string> DebugOptions( string[] args )
 	{
 		var options = new Dictionary<string, string>();
 		for ( int i = 0; i < args.Length; i += 2 )
 		{
-			if ( args[i] is not ("--verify-lobby" or "--verify-editor" or "--lobby-view" or "--capture-frames" or "--capture-after" or "--capture-count" or "--verify-options") || i + 1 >= args.Length || !options.TryAdd( args[i], args[i + 1] ) )
-				throw new ArgumentException( $"Expected --verify-lobby <dir>, --verify-editor <dir>, --verify-options <dir>, --lobby-view <file>, --capture-frames <dir> [--capture-after <seconds>] [--capture-count <frames>], got: {string.Join( ' ', args )}" );
+			if ( args[i] is not ("--verify-lobby" or "--verify-editor" or "--verify-park-entry" or "--lobby-view" or "--capture-frames" or "--capture-after" or "--capture-count" or "--verify-options") || i + 1 >= args.Length || !options.TryAdd( args[i], args[i + 1] ) )
+				throw new ArgumentException( $"Expected --verify-lobby <dir>, --verify-editor <dir>, --verify-options <dir>, --verify-park-entry <dir>, --lobby-view <file>, --capture-frames <dir> [--capture-after <seconds>] [--capture-count <frames>], got: {string.Join( ' ', args )}" );
 		}
 		return options;
 	}

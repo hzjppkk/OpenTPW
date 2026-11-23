@@ -8,18 +8,24 @@ namespace OpenTPW;
 /// </summary>
 public sealed class SavedPark
 {
-	/// <summary>The save as read; the park rules see it through <see cref="ParkSave"/>.</summary>
-	public SaveFile Save { get; }
+	/// <summary>The save as read, or null for a park entered without one; the park rules see it through <see cref="ParkSave"/>.</summary>
+	public SaveFile? Save { get; }
 	public Vector3 CameraTarget { get; }
 	private readonly ParkTextureCatalog textureCatalog;
 	private readonly Dictionary<string, Material<ObjectUniformBuffer>> materials = new();
 	private Texture? missingTexture;
 
-	public SavedPark( string levelName )
+	/// <summary>The level's own starting park, <c>levels/&lt;level&gt;/Easymode.TPWI</c>.</summary>
+	public SavedPark( string levelName ) : this( levelName, new SaveFile( $"levels/{levelName}/Easymode.TPWI" ) ) { }
+
+	/// <summary>
+	/// <paramref name="saveFile"/> placed on the level. Without a save only the level's terrain is built: retail loads no
+	/// park file when the player's level folder has none (FUN_005accf0 (US 0x5accf0)).
+	/// </summary>
+	public SavedPark( string levelName, SaveFile? saveFile )
 	{
-		var saveFile = new SaveFile( $"levels/{levelName}/Easymode.TPWI" );
 		Save = saveFile;
-		IParkSave save = new ParkSave( saveFile );
+		IParkSave? save = saveFile == null ? null : new ParkSave( saveFile );
 		var catalog = new ParkObjectCatalog( levelName );
 		foreach ( var warning in catalog.Warnings )
 			Log.Warning( warning );
@@ -29,7 +35,7 @@ public sealed class SavedPark
 
 		// The ground: the level's cells with the save's tiles written in, as the game does after loading a save.
 		var cells = new TerrainCells( heightfield, terrainModel.TextureNames, ReadTileTables( levelName ) );
-		cells.Apply( save.MapTiles );
+		if ( save != null ) cells.Apply( save.MapTiles );
 		_ = new Terrain( levelName, heightfield, cells );
 		_ = new Water
 		{
@@ -40,7 +46,7 @@ public sealed class SavedPark
 		var models = new Dictionary<string, ModelFile>( StringComparer.OrdinalIgnoreCase );
 		var positions = new List<Vector3>();
 		int placedObjects = 0;
-		foreach ( var saved in save.Objects )
+		foreach ( var saved in save?.Objects ?? [] )
 		{
 			if ( catalog.Find( saved.TypeId ) is not { } type )
 				throw new InvalidDataException( $"Unknown object type {saved.TypeId} in {levelName}" );
@@ -63,7 +69,7 @@ public sealed class SavedPark
 		// Queue pieces come from the level's queue.wad, one per queue cell.
 		var queueDirectory = $"levels/{levelName}/queue";
 		var queueModels = new Dictionary<int, ModelFile>();
-		foreach ( var cell in save.QueueCells )
+		foreach ( var cell in save?.QueueCells ?? [] )
 		{
 			if ( cell.Tile >= QueuePieces.Models.Count )
 			{
@@ -80,7 +86,7 @@ public sealed class SavedPark
 
 		CameraTarget = positions.Count == 0 ? new Vector3( 480, 425, 0 )
 			: positions.Aggregate( Vector3.Zero, (a, b) => a + b ) / positions.Count;
-		Log.Trace( $"Loaded {placedObjects} park objects from {levelName}/Easymode.TPWI" );
+		Log.Trace( $"Placed {placedObjects} park objects on {levelName}" );
 	}
 
 	/// <summary>

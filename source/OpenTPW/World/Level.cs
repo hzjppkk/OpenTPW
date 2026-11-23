@@ -24,7 +24,7 @@ public class Level
 	public bool FogEnabled => GlobeMenu?.Active != true;
 	/// <summary>Scene lighting: the globe page has its own ambient and light (GlobePage_ActivateCommon (US 0x5dcfe0)), every other page the islands' (IslandPage_ConfigureLighting (US 0x5e1380)).</summary>
 	internal LobbyLighting Lighting => GlobeMenu?.Active == true ? LobbyLighting.Globe : LobbyLighting.Islands;
-	/// <summary>Raised when the entry flight completes. No park loader consumes it yet; without a handler the island page is restored.</summary>
+	/// <summary>Raised when the entry flight completes; the host swaps in the park (<see cref="ParkEntry"/>). Without a handler the island page is restored.</summary>
 	public event Action<LobbyPlayerProfile, LobbyIslandConfig>? ParkEntryRequested;
 	private LobbyPlayerProfile? selectedPlayer;
 	private LobbyKeyParticlePanel? keyEffects;
@@ -41,21 +41,46 @@ public class Level
 		Global = new SettingsFile( $"/levels/{levelName}/global.sam" );
 		Current = this;
 
-		if ( previewPark )
-		{
-			SunLight = new Sun() { Position = new( 0, 100, 100 ) };
-			_ = new Sky();
-			var park = new SavedPark( levelName );
-			SavedParkCameraMode.Target = park.CameraTarget;
-			Camera.SetCameraMode<SavedParkCameraMode>();
-			Hud = new();
-			Hud.AddChild( new Cursor() );
-		}
+		if ( previewPark ) SetupPark( () => new SavedPark( levelName ) );
 		else
 		{
 			SetupEntities();
 			SetupHud();
 		}
+	}
+
+	/// <summary>The park the lobby entered: <paramref name="levelName"/> with the player's <paramref name="parkSave"/>, or its bare terrain when null.</summary>
+	public Level( string levelName, AudioSystem? audio, SaveFile? parkSave )
+	{
+		Audio = audio;
+		Global = new SettingsFile( $"/levels/{levelName}/global.sam" );
+		Current = this;
+		SetupPark( () => new SavedPark( levelName, parkSave ) );
+	}
+
+	[System.Diagnostics.CodeAnalysis.MemberNotNull( nameof( SunLight ), nameof( Hud ) )]
+	private void SetupPark( Func<SavedPark> load )
+	{
+		SunLight = new Sun() { Position = new( 0, 100, 100 ) };
+		_ = new Sky();
+		var park = load();
+		SavedParkCameraMode.Target = park.CameraTarget;
+		Camera.SetCameraMode<SavedParkCameraMode>();
+		Hud = new();
+		Hud.AddChild( new Cursor() );
+	}
+
+	/// <summary>
+	/// Ends the lobby before the park is built, as retail state 3 does (System_UpdateStateMachine (US 0x54e360) frees the
+	/// lobby with FUN_005d5cf0 (US 0x5d5cf0) before state 9 loads the level). Entities are dropped from the scene list.
+	/// </summary>
+	public void Unload()
+	{
+		Advisor?.Cancel();
+		LobbySound?.Dispose();
+		foreach ( var entity in Entity.All.ToArray() ) entity.Delete();
+		Entity.All.Clear();
+		if ( Current == this ) Current = null!;
 	}
 
 	private void SetupEntities()

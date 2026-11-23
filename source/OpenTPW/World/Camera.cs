@@ -11,6 +11,7 @@ public static class Camera
 	public static Matrix4x4 ProjMatrix { get; set; }
 
 	private static CameraMode CameraMode = new();
+	internal static CameraMode CurrentMode => CameraMode;
 
 	private static void CalcViewProjMatrix()
 	{
