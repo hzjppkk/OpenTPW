@@ -63,7 +63,10 @@ public class Level
 	{
 		SunLight = new Sun() { Position = new( 0, 100, 100 ) };
 		LobbySkyGeometry.Root = $"levels/{levelName}/sky/";
-		_ = new Sky();
+		// The park clears to black: the viewport clear (US 0x573740) uses the fog colour only when render flags
+		// US 0x8bcbc8 & 0x4002000, and in the park they read 0x01444100 (runtime, 2026-11-24). Cells hidden under buildings
+		// and queue pieces are not drawn, so their models' alpha-faded ground blends over this black.
+		new Sky().SetColor( Vector3.Zero );
 		var park = load();
 		SavedParkCameraMode.Target = park.CameraTarget;
 		Camera.SetCameraMode<SavedParkCameraMode>();
