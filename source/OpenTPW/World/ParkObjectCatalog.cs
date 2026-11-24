@@ -56,6 +56,32 @@ public sealed class ParkObjectCatalog
 	public ObjectType? Find( int id ) => Catalog.Find( id );
 
 	/// <summary>
+	/// A coaster type's trains and cars per train from the <c>coaster.sam</c> beside its definition; null for other types.
+	/// Save_LoadCoasters (US 0x437b60) reads that many train and car records per coaster.
+	/// </summary>
+	public (int Trains, int CarsPerTrain)? CoasterTrains( int id )
+	{
+		if ( Find( id ) is not { } type )
+			return null;
+		var path = FileSystem.GetFiles( type.Source )
+			.FirstOrDefault( x => Path.GetFileName( x ).Equals( "coaster.sam", StringComparison.OrdinalIgnoreCase ) );
+		if ( path == null )
+			return null;
+
+		int? trains = null, cars = null;
+		foreach ( var line in Encoding.Latin1.GetString( FileSystem.ReadAllBytes( path ) ).Split( '\n' ) )
+		{
+			var fields = line.Split( (char[]?)null, StringSplitOptions.RemoveEmptyEntries );
+			if ( fields.Length < 2 || !int.TryParse( fields[1], out var value ) )
+				continue;
+			if ( fields[0].Equals( "sCoasterType.uiMaxTrains", StringComparison.OrdinalIgnoreCase ) ) trains = value;
+			else if ( fields[0].Equals( "sTrainType.uiMaxCars", StringComparison.OrdinalIgnoreCase ) ) cars = value;
+		}
+
+		return trains is int t && cars is int c ? (t, c) : null;
+	}
+
+	/// <summary>
 	/// The footprint size: the shape grid's, else the same stem's <c>.hmp</c> header (words 4 and 5; equal to the grid's for
 	/// every object but the gates, which are fixed items). 1 × 1 when neither exists, reported in <see cref="Warnings"/>.
 	/// </summary>

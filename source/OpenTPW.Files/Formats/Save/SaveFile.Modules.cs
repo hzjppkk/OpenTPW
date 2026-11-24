@@ -83,12 +83,21 @@ public sealed partial class SaveFile
 		public uint Flags { get; set; }
 		public int Angle { get; set; }
 		public int AnimTimeControls { get; set; }
+
+		/// <summary>
+		/// Position in the ride system table, free slots included. The Coasters module names a coaster by this + 1
+		/// (all coaster samples; Save_LoadCoasters (US 0x437b60) indexes the object table at US 0x7a4610 with it).
+		/// </summary>
+		public int Slot { get; set; }
 	}
 
+	/// <summary>A coaster record of the Coasters module (Save_LoadCoasters (US 0x437b60)).</summary>
 	public class Coaster
 	{
 		public uint Flags { get; set; }
 		public int Thing { get; set; }
+		/// <summary>The owning object's Info.Id.</summary>
+		public int TypeId { get; set; }
 		public int Pieces { get; set; }
 		public int Trains { get; set; }
 		public int CarsPerTrain { get; set; }
@@ -130,6 +139,8 @@ public sealed partial class SaveFile
 	public int ScriptCount { get; private set; }
 	public int MessageCount { get; private set; }
 	public int RideScriptInstances { get; private set; }
+	/// <summary>Coaster records in the Coasters module; <see cref="Coasters"/> is filled only when train counts were given.</summary>
+	public int CoasterCount { get; private set; }
 	public List<Coaster> Coasters { get; } = new();
 
 	public float CameraZoom { get; private set; }
@@ -308,14 +319,15 @@ public sealed partial class SaveFile
 		var blob = reader.ReadBytes( size );
 		var slots = (int)(BitConverter.ToUInt32( blob, 0 ) + BitConverter.ToUInt32( blob, 4 ));
 
-		var found = new List<(int Offset, int Controls)>();
+		var found = new List<(int Offset, int Slot, int Controls)>();
 		if ( !FindRides( blob, 12, 0, slots, found ) )
 			throw new Exception( "Ride system records do not line up" );
 
-		foreach ( var (offset, controls) in found )
+		foreach ( var (offset, slot, controls) in found )
 		{
 			Rides.Add( new Ride
 			{
+				Slot = slot,
 				TypeId = BitConverter.ToInt32( blob, offset + 1 ),
 				Position = (BitConverter.ToInt32( blob, offset + 5 ), BitConverter.ToInt32( blob, offset + 9 )),
 				Size = (BitConverter.ToInt32( blob, offset + 13 ), BitConverter.ToInt32( blob, offset + 17 )),
@@ -339,7 +351,7 @@ public sealed partial class SaveFile
 	/// A ride's record is 0x37 bytes, 8 per embedded node and 4 per node, then its anim time controls. Their count
 	/// belongs to the ride's model, so try the counts until the records end exactly at the end of the module.
 	/// </summary>
-	private static bool FindRides( byte[] blob, int offset, int index, int slots, List<(int, int)> found )
+	private static bool FindRides( byte[] blob, int offset, int index, int slots, List<(int, int, int)> found )
 	{
 		if ( index == slots )
 			return offset == blob.Length;
@@ -359,7 +371,7 @@ public sealed partial class SaveFile
 
 		for ( int controls = 0; ; controls++ )
 		{
-			found.Add( (offset, controls) );
+			found.Add( (offset, index, controls) );
 			if ( FindRides( blob, next, index + 1, slots, found ) )
 				return true;
 
@@ -455,72 +467,70 @@ public sealed partial class SaveFile
 		reader.Skip( 3 * 4 + 4 );             // gs_SavedPOIPosition, gf_SavedYRotation
 	}
 
+	/// <summary>
+	/// Save_LoadCoasters (US 0x437b60): per coaster a 0x20 header, a u16 list, the track pieces (0x22 bytes and a u16
+	/// list each), then per train a 0x1b header and per car 11 bytes and two u32 lists sized by its bytes 4 and 5. The
+	/// train and car counts are the type's settings, not saved; the end tag bounds the module when they are not known.
+	/// </summary>
 	private void ReadCoasters( BinaryReader reader, byte[] data )
 	{
-		var count = reader.ReadInt32();
+		CoasterCount = reader.ReadInt32();
 		reader.Skip( 3 * 4 );
 
 		var end = Array.IndexOf( data, (byte)'S', (int)reader.BaseStream.Position );
 		while ( end >= 0 && BitConverter.ToUInt32( data, end ) != Tag( "COAS" ) )
 			end = Array.IndexOf( data, (byte)'S', end + 1 );
+		if ( end < 0 )
+			throw new Exception( "Coasters has no end tag" );
 
-		for ( int i = 0; i < count; i++ )
+		if ( coasterTrains == null )
 		{
-			var coaster = new Coaster();
-			var header = reader.ReadBytes( 0x20 );
-			coaster.Flags = BitConverter.ToUInt32( header, 0 );
-			coaster.Thing = BitConverter.ToUInt16( header, 10 );
-			coaster.Pieces = BitConverter.ToUInt16( header, 0x16 );
-			reader.Skip( 2 * reader.ReadInt32() );
+			reader.BaseStream.Position = end;
+			return;
+		}
 
+		for ( int i = 0; i < CoasterCount; i++ )
+		{
+			var header = reader.ReadBytes( 0x20 );
+			var coaster = new Coaster
+			{
+				Flags = BitConverter.ToUInt32( header, 0 ),
+				Thing = BitConverter.ToUInt16( header, 10 ),
+				Pieces = BitConverter.ToUInt16( header, 0x16 )
+			};
+			reader.Skip( 2 * reader.ReadInt32() );
 			for ( int piece = 0; piece < coaster.Pieces; piece++ )
 			{
 				var body = reader.ReadBytes( 0x22 );
 				reader.Skip( 2 * body[0x21] );
 			}
 
-			// The number of trains and cars is the coaster's model's, so try the counts until the data lines up.
-			var position = (int)reader.BaseStream.Position;
-			var last = i == count - 1;
-			var done = false;
-			for ( int trains = 0; trains <= 16 && !done; trains++ )
+			if ( Rides.FirstOrDefault( x => x.Slot + 1 == coaster.Thing ) is not { } owner )
+				throw new Exception( $"Coaster {coaster.Thing} names no ride system slot" );
+			var (trains, cars) = coasterTrains( owner.TypeId )
+				?? throw new Exception( $"No train counts for coaster type {owner.TypeId}" );
+			coaster.TypeId = owner.TypeId;
+			coaster.Trains = trains;
+			coaster.CarsPerTrain = cars;
+
+			// Both car lists are read only when the car has them allocated (US 0x437b60); every sample car does.
+			for ( int train = 0; train < trains; train++ )
 			{
-				for ( int cars = 0; cars <= (trains == 0 ? 0 : 16) && !done; cars++ )
+				reader.Skip( 0x1B );
+				for ( int car = 0; car < cars; car++ )
 				{
-					var offset = position;
-					var fits = true;
-					for ( int train = 0; train < trains && fits; train++ )
-					{
-						offset += 0x1B;
-						for ( int car = 0; car < cars; car++ )
-						{
-							if ( offset + 11 > end )
-							{
-								fits = false;
-								break;
-							}
-
-							offset += 11 + 4 * (data[offset + 4] + data[offset + 5]);
-						}
-
-						fits &= offset <= end;
-					}
-
-					if ( !fits || (last ? offset != end : offset + 0x20 > end) )
-						continue;
-
-					coaster.Trains = trains;
-					coaster.CarsPerTrain = cars;
-					reader.BaseStream.Position = offset;
-					done = true;
+					var body = reader.ReadBytes( 11 );
+					if ( body.Length < 11 )
+						throw new EndOfStreamException( "Coaster cars run past the end of the save" );
+					reader.Skip( 4 * (body[4] + body[5]) );
 				}
 			}
 
-			if ( !done )
-				throw new Exception( "Coaster trains do not line up" );
-
 			Coasters.Add( coaster );
 		}
+
+		if ( reader.BaseStream.Position != end )
+			throw new Exception( $"Coasters end at 0x{reader.BaseStream.Position:x}, the tag is at 0x{end:x}" );
 	}
 
 	private void ReadSound( BinaryReader reader )

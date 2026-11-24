@@ -56,10 +56,10 @@ public class SaveModuleTests
 					failures.Add( $"{path}: date {save.GameMonth}/{save.GameDay}, {save.FunnySecondsPerRealSecond} funny seconds per real second" );
 
 				var objects = save.Objects.Select( x => x.TypeId ).OrderBy( x => x ).ToList();
-				// tw_jungle_save_coaster's ride system also lists 13 entries of type 1181 next to its mine cart (1180). No
-				// level .sam defines 1181 and the park has no object of it; what these entries are is not known yet, so
-				// they are left out of the one-to-one check.
-				var placed = save.PlacedRides.Select( x => x.TypeId ).Where( x => x != 1181 ).OrderBy( x => x ).ToList();
+				// Each coaster also has 1x1 ride system entries of Kind 1018 with the type id after its own (1181 beside the
+				// mine cart 1180, 4191, 3191); no level .sam defines those ids and the park has no object of them, so they
+				// are left out of the one-to-one check.
+				var placed = save.PlacedRides.Where( x => x.Kind != 1018 ).Select( x => x.TypeId ).OrderBy( x => x ).ToList();
 				if ( !objects.SequenceEqual( placed ) )
 					failures.Add( $"{path}: ride system lists {placed.Count} placed rides, the park has {objects.Count} objects" );
 			}
@@ -70,5 +70,43 @@ public class SaveModuleTests
 		}
 
 		Assert.AreEqual( 0, failures.Count, string.Join( "\n", failures ) );
+	}
+
+	[TestMethod]
+	public void EverySampleCoasterReadsWithItsTypesTrains()
+	{
+		if ( SampleSaves.Find() is not string directory )
+		{
+			Assert.Inconclusive( $"No samples/saves folder found from {Environment.CurrentDirectory}" );
+			return;
+		}
+		GameData.Require();
+
+		var catalogs = new Dictionary<string, ParkObjectCatalog>();
+		var failures = new List<string>();
+		int coasters = 0;
+		foreach ( var path in Directory.GetFiles( directory ).Where( x => new[] { ".tpws", ".tpwi", ".ints" }.Contains( Path.GetExtension( x ).ToLowerInvariant() ) ) )
+		{
+			// Sample names carry the theme, e.g. b0317_space_coaster_track.TPWS.
+			var level = new[] { "fantasy", "hallow", "jungle", "space" }.First( x => Path.GetFileName( path ).Contains( x, StringComparison.OrdinalIgnoreCase ) );
+			if ( !catalogs.TryGetValue( level, out var catalog ) )
+				catalogs[level] = catalog = new ParkObjectCatalog( level );
+
+			try
+			{
+				using var stream = File.OpenRead( path );
+				var save = new SaveFile( stream, catalog.CoasterTrains );
+				if ( save.Coasters.Count != save.CoasterCount )
+					failures.Add( $"{path}: read {save.Coasters.Count} of {save.CoasterCount} coasters" );
+				coasters += save.Coasters.Count;
+			}
+			catch ( Exception e )
+			{
+				failures.Add( $"{path}: {e.Message}" );
+			}
+		}
+
+		Assert.AreEqual( 0, failures.Count, string.Join( "\n", failures ) );
+		Assert.IsTrue( coasters > 0, "No sample has a coaster" );
 	}
 }

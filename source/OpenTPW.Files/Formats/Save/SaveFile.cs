@@ -192,6 +192,18 @@ public sealed partial class SaveFile : BaseFormat
 		ReadFromStream( stream );
 	}
 
+	/// <param name="coasterTrains">
+	/// Trains and cars per train of a coaster object type (its <c>coaster.sam</c> <c>sCoasterType.uiMaxTrains</c> and
+	/// <c>sTrainType.uiMaxCars</c>). The save does not store them, so without it the Coasters module is skipped whole.
+	/// </param>
+	public SaveFile( Stream stream, Func<int, (int Trains, int CarsPerTrain)?> coasterTrains )
+	{
+		this.coasterTrains = coasterTrains;
+		ReadFromStream( stream );
+	}
+
+	private readonly Func<int, (int Trains, int CarsPerTrain)?>? coasterTrains;
+
 	protected override void ReadFromStream( Stream stream )
 	{
 		using var reader = new BinaryReader( new MemoryStream( new SaveReader( stream ).ReadFile() ) );
