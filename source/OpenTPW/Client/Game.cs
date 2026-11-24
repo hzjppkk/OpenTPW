@@ -70,6 +70,7 @@ internal static class Game
 		// --capture-frames <dir> saves 30 consecutive frames after a 20 second warm-up.
 		var options = DebugOptions( previewPark ? args[2..] : args );
 		LobbyCameraMode.FixedViewPath = options.GetValueOrDefault( "--lobby-view" );
+		SavedParkCameraMode.FixedViewPath = options.GetValueOrDefault( "--park-view" );
 #endif
 		using var audio = new AudioSystem( unchecked((uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds()) );
 		audio.ConfigureQuality( LobbyOptionsSettings.Current.AudioQuality );
@@ -152,8 +153,8 @@ internal static class Game
 		var options = new Dictionary<string, string>();
 		for ( int i = 0; i < args.Length; i += 2 )
 		{
-			if ( args[i] is not ("--verify-lobby" or "--verify-editor" or "--verify-park-entry" or "--lobby-view" or "--capture-frames" or "--capture-after" or "--capture-count" or "--verify-options") || i + 1 >= args.Length || !options.TryAdd( args[i], args[i + 1] ) )
-				throw new ArgumentException( $"Expected --verify-lobby <dir>, --verify-editor <dir>, --verify-options <dir>, --verify-park-entry <dir>, --lobby-view <file>, --capture-frames <dir> [--capture-after <seconds>] [--capture-count <frames>], got: {string.Join( ' ', args )}" );
+			if ( args[i] is not ("--verify-lobby" or "--verify-editor" or "--verify-park-entry" or "--lobby-view" or "--park-view" or "--capture-frames" or "--capture-after" or "--capture-count" or "--verify-options") || i + 1 >= args.Length || !options.TryAdd( args[i], args[i + 1] ) )
+				throw new ArgumentException( $"Expected --verify-lobby <dir>, --verify-editor <dir>, --verify-options <dir>, --verify-park-entry <dir>, --lobby-view <file>, --park-view <file>, --capture-frames <dir> [--capture-after <seconds>] [--capture-count <frames>], got: {string.Join( ' ', args )}" );
 		}
 		return options;
 	}
