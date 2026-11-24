@@ -146,7 +146,10 @@ internal sealed class LobbySkyColour
 /// <summary>Geometry and UV rules from FUN_00584ef0 (US 0x584ef0) / Sky_BuildCloudGrid (US 0x585720) / Sky_DrawCloudsAndHorizon (US 0x5863c0).</summary>
 internal sealed class LobbySkyGeometry
 {
-	internal const string Root = "levels/fantasy/sky/";
+	/// <summary>The lobby always reads the fantasy sky; a park reads its own level's (Park_LoadLevelFiles (US 0x407f20) passes the
+	/// level folder to Sky_LoadTextures (US 0x5852b0)). Set before a <see cref="Sky"/> is built.</summary>
+	internal const string LobbyRoot = "levels/fantasy/sky/";
+	internal static string Root { get; set; } = LobbyRoot;
 	private const float Span = 2400, Height = 180, Radius = 720, RimHeight = 36;
 	/// <summary>
 	/// Per-vertex grey of every cloud layer. Sky_BuildCloudGrid (US 0x585720), which builds the cloud grid, writes

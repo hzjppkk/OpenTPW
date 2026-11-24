@@ -21,7 +21,7 @@ public class RetailTexturePixelsTests
 	public void HorizonBandMatchesTheBackgroundAfterQuantizing()
 	{
 		GameData.Require();
-		var image = RetailTexturePixels.DecodeTga( FileSystem.ReadAllBytes( LobbySkyGeometry.Root + "sky_cyl.tga" ) );
+		var image = RetailTexturePixels.DecodeTga( FileSystem.ReadAllBytes( LobbySkyGeometry.LobbyRoot + "sky_cyl.tga" ) );
 		var data = image.Data.ToArray();
 		RetailTexturePixels.QuantizeArgb4444( data );
 		// The opaque band of the horizon cylinder: at 8 bits (75,211,255) against 0x44ddff, in ARGB4444 identical.

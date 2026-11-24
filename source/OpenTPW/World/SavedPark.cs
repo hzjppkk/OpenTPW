@@ -37,10 +37,10 @@ public sealed class SavedPark
 		var cells = new TerrainCells( heightfield, terrainModel.TextureNames, ReadTileTables( levelName ) );
 		if ( save != null ) cells.Apply( save.MapTiles );
 		_ = new Terrain( levelName, heightfield, cells );
-		_ = new Water
-		{
-			Position = new Vector3( 0, 0, -0.05f ), Scale = new Vector3( 10000f ), Rotation = Quaternion.Identity
-		};
+		// The rest of base.md2 is the level's own scenery: entrance road and stations, verges, rivers with their
+		// surface* water, cliffs and plants. Terrain_LoadBase (US 0x4504c0) loads the whole model for the park as for the
+		// lobby; there is no sea plane around the map.
+		DrawModel( terrainModel, $"levels/{levelName}/terrain", null );
 
 		var fixedOrigin = FixedItemOrigin( levelName );
 		var models = new Dictionary<string, ModelFile>( StringComparer.OrdinalIgnoreCase );
@@ -133,8 +133,9 @@ public sealed class SavedPark
 	/// Adds <paramref name="file"/> with its root node placed by <paramref name="placed"/>: each node's world transform is
 	/// its local one times its parent's, the root's local replaced by <see cref="PlacedInstance.RootLocal"/>
 	/// (MeshInstance_SetTransform, US 0x467030). Engine axes (Y up) become this renderer's (Z up) at the end.
+	/// A null <paramref name="placed"/> keeps the authored root, as for the level model itself.
 	/// </summary>
-	private void DrawModel( ModelFile file, string directory, PlacedInstance placed )
+	private void DrawModel( ModelFile file, string directory, PlacedInstance? placed )
 	{
 		var nodes = file.Nodes;
 		var worlds = new System.Numerics.Matrix4x4?[nodes.Count];
@@ -143,7 +144,7 @@ public sealed class SavedPark
 			if ( worlds[index] is { } known )
 				return known;
 
-			var local = index == file.RootNodeIndex ? placed.RootLocal( nodes[index].LocalTransform ) : nodes[index].LocalTransform;
+			var local = index == file.RootNodeIndex && placed != null ? placed.RootLocal( nodes[index].LocalTransform ) : nodes[index].LocalTransform;
 			int parent = nodes[index].ParentIndex;
 			// The depth bound breaks parent cycles in malformed files.
 			return (worlds[index] = parent >= 0 && depth < 64 ? local * World( parent, depth + 1 ) : local).Value;

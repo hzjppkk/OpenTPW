@@ -41,7 +41,7 @@ public class Level
 		Global = new SettingsFile( $"/levels/{levelName}/global.sam" );
 		Current = this;
 
-		if ( previewPark ) SetupPark( () => new SavedPark( levelName ) );
+		if ( previewPark ) SetupPark( levelName, () => new SavedPark( levelName ) );
 		else
 		{
 			SetupEntities();
@@ -55,13 +55,14 @@ public class Level
 		Audio = audio;
 		Global = new SettingsFile( $"/levels/{levelName}/global.sam" );
 		Current = this;
-		SetupPark( () => new SavedPark( levelName, parkSave ) );
+		SetupPark( levelName, () => new SavedPark( levelName, parkSave ) );
 	}
 
 	[System.Diagnostics.CodeAnalysis.MemberNotNull( nameof( SunLight ), nameof( Hud ) )]
-	private void SetupPark( Func<SavedPark> load )
+	private void SetupPark( string levelName, Func<SavedPark> load )
 	{
 		SunLight = new Sun() { Position = new( 0, 100, 100 ) };
+		LobbySkyGeometry.Root = $"levels/{levelName}/sky/";
 		_ = new Sky();
 		var park = load();
 		SavedParkCameraMode.Target = park.CameraTarget;
@@ -89,6 +90,7 @@ public class Level
 
 		// Lobby_LoadWorld (US 0x5d84a0) -> Terrain_LoadBase (US 0x4504c0) loads the authored lobby Base, including both sea meshes and their UVs.
 		_ = new LobbyModel( Vector3.Zero, "lobby/terrain/Base.md2", "lobby/terrain/textures" );
+		LobbySkyGeometry.Root = LobbySkyGeometry.LobbyRoot;
 		var sky = new Sky();
 		EnvironmentSky = sky;
 		Lobby = LobbyConfig.Load();

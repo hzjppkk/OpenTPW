@@ -15,7 +15,7 @@ public class LobbySkyTests
 		GameData.Require();
 		foreach ( var name in new[] { "sky.tga", "sky_rgb.tga", "sky_cyl.tga" } )
 		{
-			var image = ImageResult.FromMemory( FileSystem.ReadAllBytes( LobbySkyGeometry.Root + name ), ColorComponents.RedGreenBlueAlpha );
+			var image = ImageResult.FromMemory( FileSystem.ReadAllBytes( LobbySkyGeometry.LobbyRoot + name ), ColorComponents.RedGreenBlueAlpha );
 			Assert.AreEqual( 256, image.Width );
 			Assert.AreEqual( 256, image.Height );
 		}
