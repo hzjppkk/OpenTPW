@@ -59,7 +59,7 @@ public sealed class SavedPark
 			if ( !models.TryGetValue( type.Model, out var model ) )
 				models[type.Model] = model = new ModelFile( type.Model );
 
-			DrawModel( model, Path.GetDirectoryName( type.Model )!, placed );
+			DrawModel( model, Path.GetDirectoryName( type.Model )!, placed, opaqueBase: !type.IsFixed );
 			placedObjects++;
 			// Fixed items sit at the level's origin cell and would pull the camera target off the park.
 			if ( !type.IsFixed )
@@ -135,7 +135,18 @@ public sealed class SavedPark
 	/// (MeshInstance_SetTransform, US 0x467030). Engine axes (Y up) become this renderer's (Z up) at the end.
 	/// A null <paramref name="placed"/> keeps the authored root, as for the level model itself.
 	/// </summary>
-	private void DrawModel( ModelFile file, string directory, PlacedInstance? placed )
+	/// <param name="opaqueBase">
+	/// Draw the root node's mesh without texture alpha. Model_Register (US 0x4629d0) is passed option 0x2000 for every
+	/// non-fixed object type (ObjectTypes_Add, US 0x413c10: 0xb24a9 or 0x4b24a9; fixed items get 0x50c00), and Mesh_SetMaterialsOpaque (US 0x46a550)
+	/// then sets material byte 1 bit 0x08 on all of the base mesh's materials, which Render_ConvertMaterialFlags
+	/// (US 0x581790) draws with the opaque state 0x1256. The floor textures' alpha-0 grass rim therefore shows its painted
+	/// grass over the hidden cells. The base mesh is the instance's skirt mesh, else model +0x78; taking it as the root
+	/// node is an inference that holds for the jungle rides checked (m_base, floor, jb_floor).
+	/// </param>
+	/// <summary>test.hlsl FLAG_OPAQUE: no alpha discard, written with alpha 1.</summary>
+	private const uint OpaqueMaterial = 0x100;
+
+	private void DrawModel( ModelFile file, string directory, PlacedInstance? placed, bool opaqueBase = false )
 	{
 		var nodes = file.Nodes;
 		var worlds = new System.Numerics.Matrix4x4?[nodes.Count];
@@ -180,7 +191,8 @@ public sealed class SavedPark
 				vertices[i] = new Vertex
 				{
 					Position = new Vector3( p.X, p.Z, p.Y ), Normal = new Vector3( n.X, n.Z, n.Y ).Normal,
-					TexCoords = mesh.TexCoords[i], TexIndex = slot, MatFlags = mesh.Materials[slot].Flags
+					TexCoords = mesh.TexCoords[i], TexIndex = slot,
+					MatFlags = mesh.Materials[slot].Flags | (opaqueBase && node == file.RootNodeIndex ? OpaqueMaterial : 0u)
 				};
 			}
 
