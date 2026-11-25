@@ -66,8 +66,11 @@ public partial class TextureFile : BaseFormat
 
 		fileData.ColorChunk = binaryReader.ReadBytes( fileData.ColorChunkSize );
 
-		// Alpha
-		if ( fileData.AlphaChunkSize > 0 )
+		// Alpha: Wct_ReadHeader (US 0x564c00) reads the alpha chunk for every 32-bit file, and the decoder applies it whenever
+		// it is there (US 0x595920). Header byte 1 does not gate it; it only picks the transparency class (Texture_LoadImage,
+		// US 0x574bd0: 0 -> 0x25, else 0x27).
+		bool hasAlpha = fileData.BitsPerPixel == 32 && fileData.AlphaChunkSize > 0;
+		if ( hasAlpha )
 			fileData.AlphaChunk = binaryReader.ReadBytes( fileData.AlphaChunkSize );
 
 		//
@@ -76,7 +79,7 @@ public partial class TextureFile : BaseFormat
 		var alphaData = Array.Empty<byte>();
 		var colorData = Decompress( fileData.ColorChunk );
 
-		if ( fileData.HasAlphaChannel )
+		if ( hasAlpha )
 			alphaData = Decompress( fileData.AlphaChunk );
 
 		//
@@ -97,7 +100,7 @@ public partial class TextureFile : BaseFormat
 		DecodeChannel( ref state, size / 2, ref colorData, ref outputCb, ComputeDequantizationScaleCbCr( fileData.CbChannelQuantizationScale ), packed );
 		DecodeChannel( ref state, size / 2, ref colorData, ref outputCr, ComputeDequantizationScaleCbCr( fileData.CrChannelQuantizationScale ), packed );
 
-		if ( fileData.HasAlphaChannel )
+		if ( hasAlpha )
 			DecodeChannel( ref state, size, ref alphaData, ref outputA, ComputeDequantizationScaleA( fileData.AChannelQuantizationScale ), packed );
 
 		uint alignedWidth = GetAlignedSize( (uint)fileData.Width );
