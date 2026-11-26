@@ -36,7 +36,8 @@ ModelOutput VSMain( ModelInput input )
 float4 PSMain( ModelOutput input ) : SV_Target0
 {
 	float4 sampleColor = SampleModel( input.texIndex, input.vTexCoords );
-	if ( sampleColor.a < 0.1 ) discard;
+	// Retail tests alpha GREATEREQUAL 1/16 (Render_SetD3dState, US 0x567620; reference table US 0x7012d8).
+	if ( sampleColor.a < 0.0625 ) discard;
 	float4 result = float4( sampleColor.xyz * input.vColor, sampleColor.a );
 	float fogFactor = clamp( (input.vDepth - 50.0) / (300.0 - 50.0), 0.0, 1.0 ) * g_oUbo.g_vFogColor.w;
 	result.xyz = lerp( result.xyz, g_oUbo.g_vFogColor.xyz, fogFactor );

@@ -68,7 +68,14 @@ public partial class Texture : Asset
 	/// </summary>
 	private void UpdateFromWct( string path, TextureFlags flags )
 	{
-		var textureFileData = new TextureFile( path ).Data;
+		var file = new TextureFile( path );
+		var textureFileData = file.Data;
+
+		// Retail tests these textures' alpha against 15/16 after the ARGB4444 upload, so only texels whose top nibble is 15
+		// survive, drawn opaque; the shaders' 1/16 test then drops the rest.
+		if ( file.AlphaTest == WctAlphaTest.High )
+			for ( int i = 3; i < textureFileData.Data.Length; i += 4 )
+				textureFileData.Data[i] = textureFileData.Data[i] >= 0xF0 ? (byte)0xFF : (byte)0;
 
 		CreateTexture( path, textureFileData.Data, (uint)textureFileData.Width, (uint)textureFileData.Height, flags );
 	}

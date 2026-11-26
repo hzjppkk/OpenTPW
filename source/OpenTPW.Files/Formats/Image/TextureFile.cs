@@ -4,9 +4,27 @@ namespace OpenTPW;
 
 public record struct TextureData( int Width, int Height, byte[] Data );
 
+/// <summary>
+/// How retail draws a WCT texture's alpha. Texture_LoadImage (US 0x574bd0) flags a file 0x24 without an alpha chunk,
+/// 0x25 with one and header byte 1 clear, 0x27 with byte 1 set; Render_SpriteTextureFlags (US 0x590c40) turns these
+/// into the states 0x1256, 0x2756 and 0x556. Render_SetD3dState (US 0x567620) tests alpha GREATEREQUAL (ALPHAFUNC 7,
+/// US 0x567301) against 1/16 or, with state bit 0x200, 15/16 (US 0x7012d8), and blends SRCALPHA/INVSRCALPHA.
+/// </summary>
+public enum WctAlphaTest
+{
+	/// <summary>No alpha chunk: drawn opaque (state 0x1256).</summary>
+	None,
+	/// <summary>Byte 1 set: texels below 1/16 are dropped, the rest blend (state 0x556).</summary>
+	Low,
+	/// <summary>Byte 1 clear: texels below 15/16 are dropped (state 0x2756); in ARGB4444 only full alpha passes.</summary>
+	High
+}
+
 public partial class TextureFile : BaseFormat
 {
 	public TextureData Data { get; set; }
+
+	public WctAlphaTest AlphaTest { get; private set; }
 
 	static float ComputeDequantizationScaleY( int n ) => 1.0f - ((float)n * -0.5f);
 	static float ComputeDequantizationScaleCbCr( int n ) => 1.0f - ((float)n * -0.25f);
@@ -70,6 +88,7 @@ public partial class TextureFile : BaseFormat
 		// it is there (US 0x595920). Header byte 1 does not gate it; it only picks the transparency class (Texture_LoadImage,
 		// US 0x574bd0: 0 -> 0x25, else 0x27).
 		bool hasAlpha = fileData.BitsPerPixel == 32 && fileData.AlphaChunkSize > 0;
+		AlphaTest = !hasAlpha ? WctAlphaTest.None : fileData.HasAlphaChannel ? WctAlphaTest.Low : WctAlphaTest.High;
 		if ( hasAlpha )
 			fileData.AlphaChunk = binaryReader.ReadBytes( fileData.AlphaChunkSize );
 
