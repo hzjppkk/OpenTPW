@@ -84,6 +84,8 @@ public sealed class SavedPark
 			DrawModel( piece, queueDirectory, QueuePieces.Place( heightfield, cell ) );
 		}
 
+		DrawHoardings( levelName, heightfield );
+
 		CameraTarget = positions.Count == 0 ? new Vector3( 480, 425, 0 )
 			: positions.Aggregate( Vector3.Zero, (a, b) => a + b ) / positions.Count;
 		Log.Trace( $"Placed {placedObjects} park objects on {levelName}" );
@@ -110,7 +112,11 @@ public sealed class SavedPark
 	/// <c>levels/Standard.sam</c>, <c>levels/&lt;level&gt;/Standard.sam</c>, and (in easy mode, non-critical when absent)
 	/// <c>levels/&lt;level&gt;/Easy_Standard.sam</c>. Missing keys default to 0 (globals US 0x785594/98).
 	/// </summary>
-	internal static (int X, int Z) FixedItemOrigin( string levelName, bool easyMode = true )
+	internal static (int X, int Z) FixedItemOrigin( string levelName, bool easyMode = true ) =>
+		LevelPoint( levelName, "MapInfo.FixedItemOriginX", "MapInfo.FixedItemOriginY", easyMode );
+
+	/// <summary>An integer pair from the level's balance files, layered as for <see cref="FixedItemOrigin"/>; 0 when unset.</summary>
+	private static (int X, int Z) LevelPoint( string levelName, string xKey, string zKey, bool easyMode = true )
 	{
 		int x = 0, z = 0;
 		IEnumerable<string> paths = easyMode
@@ -121,12 +127,43 @@ public sealed class SavedPark
 			if ( !FileSystem.FileExists( path ) )
 				continue;
 			var settings = new SettingsFile( path );
-			if ( int.TryParse( settings["MapInfo.FixedItemOriginX"], out var ox ) )
+			if ( int.TryParse( settings[xKey], out var ox ) )
 				x = ox;
-			if ( int.TryParse( settings["MapInfo.FixedItemOriginY"], out var oz ) )
+			if ( int.TryParse( settings[zKey], out var oz ) )
 				z = oz;
 		}
 		return (x, z);
+	}
+
+	/// <summary>
+	/// The park fence (<see cref="Hoardings"/>) from the level's <c>hoardings.sam</c> (read into US 0x784e30 by the loader at
+	/// US 0x407ff0) and the FixedItemInfo entrances, with pieces from <c>&lt;level&gt;\hoarding</c>. A level without
+	/// <c>hoardings.sam</c> has no fence; that is reported.
+	/// </summary>
+	private void DrawHoardings( string levelName, ModelFile.HeightfieldData heightfield )
+	{
+		var path = $"levels/{levelName}/Hoardings.sam";
+		if ( !FileSystem.FileExists( path ) )
+		{
+			Log.Warning( $"Level {levelName} has no Hoardings.sam; the park has no fence" );
+			return;
+		}
+
+		var clicks = Hoardings.Clicks( new SettingsFile( path ), path );
+		var entranceA = LevelPoint( levelName, "FixedItemInfo.EntranceAPosX", "FixedItemInfo.EntranceAPosY" );
+		var entranceB = LevelPoint( levelName, "FixedItemInfo.EntranceBPosX", "FixedItemInfo.EntranceBPosY" );
+		var directory = $"levels/{levelName}/hoarding";
+		var pieces = new Dictionary<string, ModelFile>();
+		// A fixed seed keeps the fence the same between runs; the game's own draws are not reproduced.
+		var cells = Hoardings.Lay( clicks, entranceA, entranceB, new Random( 0 ) );
+		foreach ( var cell in cells )
+		{
+			var name = Hoardings.Models[cell.Piece];
+			if ( !pieces.TryGetValue( name, out var piece ) )
+				pieces[name] = piece = new ModelFile( $"{directory}/{name}.md2" );
+			DrawModel( piece, directory, Hoardings.Place( heightfield, cell ) );
+		}
+		Log.Trace( $"Placed {cells.Count} hoarding pieces on {levelName}" );
 	}
 
 	/// <summary>
