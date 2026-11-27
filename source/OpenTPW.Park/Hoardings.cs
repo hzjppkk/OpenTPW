@@ -55,7 +55,9 @@ public static class Hoardings
 
 	/// <summary>
 	/// Hoardings_Build's line: from (entrance B x + 3, its y) through every click (relative to that start) up to the
-	/// terminating X of 512. The clicks are axis-aligned; each pair of consecutive clicks links every cell between them.
+	/// terminating X of 512. The clicks are axis-aligned and the path tool puts a hoarding cell on every second map cell
+	/// between them, each linked to the next: a piece is 2 × 2 cells (Hoarding_PlacePiece). Retail's jungle line, read from
+	/// memory with the park open, has exactly these 107 cells (2026-11-27).
 	/// </summary>
 	/// <param name="clicks"><c>HoardingClicks[n].X/Y</c> before the terminator.</param>
 	/// <param name="entranceA"><c>FixedItemInfo.EntranceAPosX/Y</c> (Park_GetEntranceCell, US 0x4d8690, index 0).</param>
@@ -64,7 +66,7 @@ public static class Hoardings
 	/// Stands in for the game's generator (FUN_00516330 (US 0x516330)), which picks the straight pieces' look; the retail
 	/// sequence is not reproduced.
 	/// </param>
-	/// <exception cref="InvalidDataException">Two consecutive clicks are not on one row or column.</exception>
+	/// <exception cref="InvalidDataException">Two consecutive clicks are not on one row or column, or an odd number of cells apart.</exception>
 	public static IReadOnlyList<HoardingCell> Lay( IReadOnlyList<(int X, int Z)> clicks, (int X, int Z) entranceA,
 		(int X, int Z) entranceB, Random random )
 	{
@@ -74,8 +76,9 @@ public static class Hoardings
 
 		var order = new List<(int X, int Z)>();
 		var links = new Dictionary<(int X, int Z), int>();
-		// The direction the line was moving when it reached the cell (mDirection, cell +0x0d).
-		var arrival = new Dictionary<(int X, int Z), int>();
+		// mDirection (cell +0x0d): the direction of the last stroke through the cell, so a corner keeps the outgoing one and
+		// the first cell the first stroke's (matches every retail jungle cell).
+		var direction = new Dictionary<(int X, int Z), int>();
 		void Visit( (int X, int Z) cell )
 		{
 			if ( links.TryAdd( cell, 0 ) )
@@ -91,16 +94,19 @@ public static class Hoardings
 			{
 				if ( from.X != cell.X && from.Z != cell.Z )
 					throw new InvalidDataException( $"Hoarding clicks ({from.X}, {from.Z}) and ({cell.X}, {cell.Z}) are not on one line" );
+				if ( (cell.X - from.X + cell.Z - from.Z) % 2 != 0 )
+					throw new InvalidDataException( $"Hoarding clicks ({from.X}, {from.Z}) and ({cell.X}, {cell.Z}) are an odd number of cells apart" );
 
-				int dx = Math.Sign( cell.X - from.X ), dz = Math.Sign( cell.Z - from.Z );
+				int dx = 2 * Math.Sign( cell.X - from.X ), dz = 2 * Math.Sign( cell.Z - from.Z );
 				int bit = dx > 0 ? East : dx < 0 ? West : dz > 0 ? South : North;
+				direction[from] = bit;
 				for ( var at = from; at != cell; )
 				{
 					var next = (X: at.X + dx, Z: at.Z + dz);
 					Visit( next );
 					links[at] |= bit;
 					links[next] |= Opposite( bit );
-					arrival[next] = bit;
+					direction[next] = bit;
 					at = next;
 				}
 			}
@@ -116,12 +122,12 @@ public static class Hoardings
 			// The two cells at the entrance gap show as straights, not end posts.
 			if ( cell == start || cell == end )
 				link |= Opposite( link );
-			arrival.TryGetValue( cell, out int direction );
+			direction.TryGetValue( cell, out int heading );
 
 			int count = BitCount( link & (North | East | South | West) );
 			bool straight = count == 2 && ((link & (North | South)) == (North | South) || (link & (East | West)) == (East | West));
 			bool corner = count == 2 && !straight;
-			int turn = straight && direction is South or West ? 180 : 0;
+			int turn = straight && heading is South or West ? 180 : 0;
 
 			int index = Array.FindIndex( LinkTable, x => x.Links == link );
 			if ( index < 0 )
@@ -129,8 +135,10 @@ public static class Hoardings
 			var entry = LinkTable[index];
 			int piece = entry.Tile, rotation = entry.Rotation + turn;
 
-			// The cell flags (+0x0e) that add 9, 0xc, 0xf, 0x12 or pick 0x1a/0x1b are 0 on a freshly drawn line.
-			if ( corner && TurnsLeft( direction, link ) )
+			// The cell flags (+0x0e) add 9, 0xc, 0xf or 0x12, or pick 0x1a/0x1b. They are 0 on all but one retail jungle cell:
+			// (59, 39), where a two-cell strip of type-7 cells passes under the line, has flag 1 and shows piece 11. What sets
+			// it is not traced, so that cell keeps its plain straight here.
+			if ( corner && TurnsLeft( heading, link ) )
 				piece += 0x10;
 			if ( straight )
 			{
@@ -169,7 +177,7 @@ public static class Hoardings
 
 	/// <summary>
 	/// The (direction, links) pairs for which MapCell_SelectTrackTile adds 0x10 to a corner, copied as the game lists them.
-	/// With the arrival direction only the second row can occur, and each of those is a left turn of the line.
+	/// With the last stroke's direction only the first row can occur, and each of those is a left turn of the line.
 	/// </summary>
 	private static bool TurnsLeft( int direction, int link ) => (direction, link) switch
 	{

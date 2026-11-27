@@ -12,11 +12,12 @@ public class ParkHoardingTests
 	[TestMethod]
 	public void ALineAroundASquareHasCornersStraightsAndAnOpenGap()
 	{
-		// Entrances at (10, 10) and (11, 10): the line starts at (14, 10) and must end at (6, 10).
+		// Entrances at (10, 10) and (11, 10): the line starts at (14, 10) and must end at (6, 10), a cell every second cell.
 		var clicks = new (int, int)[] { (0, 0), (0, 4), (-8, 4), (-8, 0) };
 		var cells = Hoardings.Lay( clicks, (10, 10), (11, 10), new Random( 0 ) );
 
-		Assert.AreEqual( 5 + 8 + 4, cells.Count );
+		Assert.AreEqual( 3 + 4 + 2, cells.Count );
+		Assert.IsTrue( cells.All( x => x.X % 2 == 0 && x.Z % 2 == 0 ) );
 		Assert.AreEqual( cells.Count, cells.Select( x => (x.X, x.Z) ).Distinct().Count() );
 		// Both gap cells are straights along the line, not end posts.
 		foreach ( var end in new[] { cells[0], cells[^1] } )
@@ -30,9 +31,9 @@ public class ParkHoardingTests
 	[TestMethod]
 	public void ALeftTurnTakesTheSecondCorner()
 	{
-		// East, then north: a left turn at (5, 0).
-		var cells = Hoardings.Lay( new (int, int)[] { (0, 0), (5, 0), (5, -3) }, (0, 50), (0, 0), new Random( 0 ) );
-		var corner = cells.Single( x => (x.X, x.Z) == (8, 0) );
+		// East, then north: a left turn at (6, 0) + start.
+		var cells = Hoardings.Lay( new (int, int)[] { (0, 0), (6, 0), (6, -4) }, (0, 50), (0, 0), new Random( 0 ) );
+		var corner = cells.Single( x => (x.X, x.Z) == (9, 0) );
 		Assert.AreEqual( "ho_fob2", Hoardings.Models[corner.Piece] );
 	}
 
@@ -49,10 +50,10 @@ public class ParkHoardingTests
 	}
 
 	[TestMethod]
-	[DataRow( "jungle", 213 )]
-	[DataRow( "fantasy", 213 )]
-	[DataRow( "hallow", 213 )]
-	[DataRow( "space", 209 )]
+	[DataRow( "jungle", 107 )]
+	[DataRow( "fantasy", 107 )]
+	[DataRow( "hallow", 107 )]
+	[DataRow( "space", 105 )]
 	public void EveryLevelsHoardingsLayOut( string level, int count )
 	{
 		GameData.Require();
